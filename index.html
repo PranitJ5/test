@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Punch the Monkey - Maze Game</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: radial-gradient(circle at top, #355c7d 0, #1b2735 45%, #02030a 100%);
+        color: #f5f5f5;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .game-shell {
+        width: min(960px, 100vw - 32px);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .hud {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 12px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, rgba(22, 58, 36, 0.95), rgba(32, 74, 44, 0.92));
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+        border: 2px solid rgba(255, 255, 255, 0.08);
+      }
+      .hud-section { display: flex; align-items: center; gap: 6px; }
+      .hud-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.09em; opacity: 0.75; }
+      .hud-value { font-weight: 600; }
+      .lives { display: flex; gap: 4px; }
+      .life-icon {
+        width: 18px; height: 18px; border-radius: 50%;
+        background: radial-gradient(circle at 30% 25%, #ffe7a3 0, #ffb347 40%, #e67e22 100%);
+        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
+      }
+      .life-icon.lost { filter: grayscale(1); opacity: 0.25; }
+      .game-area { display: flex; justify-content: center; }
+      .game-frame {
+        position: relative;
+        padding: 10px;
+        border-radius: 24px;
+        background: linear-gradient(160deg, #3c2f1a, #1d1208);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
+      }
+      canvas#gameCanvas {
+        display: block;
+        border-radius: 18px;
+        background: radial-gradient(circle at 20% 10%, #4d7c3c 0, #20451f 45%, #132114 100%);
+        box-shadow: inset 0 0 0 4px rgba(0, 0, 0, 0.55);
+      }
+      .visitor-ring {
+        position: absolute; inset: 10px; pointer-events: none; border-radius: 22px;
+        opacity: 0; transition: opacity 0.25s ease-out;
+      }
+      .visitor-ring.visible { opacity: 1; }
+      .visitor-ring::before, .visitor-ring::after {
+        content: ""; position: absolute; inset: -14px; border-radius: 26px;
+        border: 5px dashed rgba(255, 255, 255, 0.12);
+        box-shadow: 0 0 18px rgba(255, 255, 255, 0.25);
+      }
+      .visitor-ring::after {
+        inset: -22px; border-style: dotted; border-color: rgba(255, 224, 178, 0.9);
+        animation: visitorsWave 1.6s infinite ease-in-out;
+      }
+      @keyframes visitorsWave {
+        0%, 100% { transform: scale(1); opacity: 0.7; }
+        50% { transform: scale(1.03); opacity: 1; }
+      }
+      .controls { font-size: 0.9rem; padding: 6px 2px; color: #ebeff3; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+      .overlay {
+        position: fixed; inset: 0;
+        background: radial-gradient(circle at top, rgba(0,0,0,0.88), rgba(0,0,0,0.95));
+        display: flex; align-items: center; justify-content: center; z-index: 100;
+      }
+      .overlay.hidden { display: none; }
+      .overlay-content {
+        background: linear-gradient(145deg, #223622, #182118);
+        border-radius: 20px; padding: 24px 32px; max-width: 420px;
+        text-align: center; color: #fdf6e3;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.8); border: 2px solid rgba(255, 255, 255, 0.12);
+      }
+      .overlay-content h2 { margin-bottom: 8px; font-size: 1.5rem; }
+      .overlay-content p { margin-bottom: 18px; font-size: 0.95rem; opacity: 0.9; }
+      .overlay-content button {
+        border: none; border-radius: 999px; padding: 10px 24px; font-size: 0.95rem; font-weight: 600;
+        background: linear-gradient(135deg, #ffb347, #ff7e5f); color: #2a1204; cursor: pointer;
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.7);
+      }
+      .overlay-content button:hover { transform: translateY(-1px); }
+    </style>
+  </head>
+  <body>
+    <div class="game-shell">
+      <header class="hud">
+        <div class="hud-section">
+          <span class="hud-label">Level</span>
+          <span id="levelDisplay" class="hud-value">1 / 10</span>
+        </div>
+        <div class="hud-section">
+          <span class="hud-label">Lives</span>
+          <div id="livesContainer" class="lives"></div>
+        </div>
+        <div class="hud-section">
+          <span class="hud-label">Status</span>
+          <span id="statusText" class="hud-value">Reach the plush toy!</span>
+        </div>
+      </header>
+      <main class="game-area">
+        <div class="game-frame">
+          <canvas id="gameCanvas" width="720" height="720"></canvas>
+          <div id="visitorRing" class="visitor-ring"></div>
+        </div>
+      </main>
+      <footer class="controls">
+        <p><strong>Controls:</strong> Use arrow keys or WASD to move Punch. Avoid rocks and adult monkeys. Reach the orangutan plush toy without losing all 5 lives across the 10 levels.</p>
+      </footer>
+      <div id="overlay" class="overlay hidden">
+        <div class="overlay-content">
+          <h2 id="overlayTitle"></h2>
+          <p id="overlayMessage"></p>
+          <button id="overlayButton">Play Again</button>
+        </div>
+      </div>
+    </div>
+    <script>
+(function () {
+  const TILE_SIZE = 60;
+  const GRID_COLS = 12;
+  const GRID_ROWS = 12;
+  const TOTAL_LEVELS = 10;
+  const TOTAL_LIVES = 5;
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const levelDisplay = document.getElementById("levelDisplay");
+  const livesContainer = document.getElementById("livesContainer");
+  const statusText = document.getElementById("statusText");
+  const visitorRing = document.getElementById("visitorRing");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayMessage = document.getElementById("overlayMessage");
+  const overlayButton = document.getElementById("overlayButton");
+
+  function loadImage(path) {
+    const img = new Image();
+    img.src = path;
+    return img;
+  }
+
+  const assets = {
+    punchIdle: loadImage("assets/Punch_idle_standing.png"),
+    punchWalk: loadImage("assets/Punch_walking_animation.png"),
+    punchHit: loadImage("assets/Punch_damaged_animation.png"),
+    punchVictory: loadImage("assets/Punch_victory_pose_with_plush_toy.png"),
+    enemy: loadImage("assets/Adult_monkeys_walking_enemy.png"),
+    rock: loadImage("assets/Rocks_obstacle.png"),
+    plush: loadImage("assets/Plush_toy.png"),
+  };
+
+  const baseGrid = [
+    "111111111111", "100010001001", "101010101001", "101000101001",
+    "101111101001", "100001001001", "101101101001", "101001001001",
+    "101001111101", "101000000001", "101111111001", "111111111111",
+  ].map(function (row) { return row.split("").map(function (c) { return c === "1" ? 1 : 0; }); });
+
+  // 10 hand-crafted levels with required difficulty pattern:
+  // 1: 1 monkey, 1 rock
+  // 2: 1 monkey, 2 rocks
+  // 3: 2 monkeys, 2 rocks
+  // 4: 2 monkeys, 3 rocks
+  // 5: 3 monkeys, 3 rocks
+  // 6: 3 monkeys, 4 rocks
+  // 7: 4 monkeys, 4 rocks
+  // 8: 4 monkeys, 5 rocks
+  // 9: 5 monkeys, 5 rocks
+  // 10: 5 monkeys, 5 rocks
+  const levelConfigs = [
+    // Level 1
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 10, y: 1 },
+      rocks: [{ x: 4, y: 5 }],
+      enemies: [{ x: 3, y: 2, axis: "v", range: 3 }],
+    },
+    // Level 2
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 9, y: 3 },
+      rocks: [{ x: 4, y: 5 }, { x: 6, y: 9 }],
+      enemies: [{ x: 3, y: 2, axis: "v", range: 3 }],
+    },
+    // Level 3
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 9, y: 8 },
+      rocks: [{ x: 4, y: 5 }, { x: 6, y: 9 }],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+      ],
+    },
+    // Level 4
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 2, y: 2 },
+      rocks: [{ x: 4, y: 5 }, { x: 6, y: 9 }, { x: 3, y: 7 }],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+      ],
+    },
+    // Level 5
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 10, y: 6 },
+      rocks: [{ x: 4, y: 5 }, { x: 6, y: 9 }, { x: 3, y: 7 }],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+        { x: 5, y: 4, axis: "v", range: 2 },
+      ],
+    },
+    // Level 6
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 2, y: 8 },
+      rocks: [
+        { x: 4, y: 5 },
+        { x: 6, y: 9 },
+        { x: 3, y: 7 },
+        { x: 8, y: 4 },
+      ],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+        { x: 5, y: 4, axis: "v", range: 2 },
+      ],
+    },
+    // Level 7
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 9, y: 1 },
+      rocks: [
+        { x: 4, y: 5 },
+        { x: 6, y: 9 },
+        { x: 3, y: 7 },
+        { x: 8, y: 4 },
+      ],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+        { x: 5, y: 4, axis: "v", range: 2 },
+        { x: 9, y: 5, axis: "v", range: 3 },
+      ],
+    },
+    // Level 8
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 2, y: 3 },
+      rocks: [
+        { x: 4, y: 5 },
+        { x: 6, y: 9 },
+        { x: 3, y: 7 },
+        { x: 8, y: 4 },
+        { x: 9, y: 8 },
+      ],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+        { x: 5, y: 4, axis: "v", range: 2 },
+        { x: 9, y: 5, axis: "v", range: 3 },
+      ],
+    },
+    // Level 9
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 9, y: 10 },
+      rocks: [
+        { x: 4, y: 5 },
+        { x: 6, y: 9 },
+        { x: 3, y: 7 },
+        { x: 8, y: 4 },
+        { x: 9, y: 8 },
+      ],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+        { x: 5, y: 4, axis: "v", range: 2 },
+        { x: 9, y: 5, axis: "v", range: 3 },
+        { x: 6, y: 2, axis: "h", range: 4 },
+      ],
+    },
+    // Level 10
+    {
+      start: { x: 1, y: 9 },
+      plush: { x: 2, y: 2 },
+      rocks: [
+        { x: 4, y: 5 },
+        { x: 6, y: 9 },
+        { x: 3, y: 7 },
+        { x: 8, y: 4 },
+        { x: 9, y: 8 },
+      ],
+      enemies: [
+        { x: 3, y: 2, axis: "v", range: 3 },
+        { x: 8, y: 7, axis: "h", range: 3 },
+        { x: 5, y: 4, axis: "v", range: 2 },
+        { x: 9, y: 5, axis: "v", range: 3 },
+        { x: 6, y: 2, axis: "h", range: 4 },
+      ],
+    },
+  ];
+
+  var currentLevelIndex = 0;
+  var livesRemaining = TOTAL_LIVES;
+  var player = { x: 1, y: 9, px: 0, py: 0, isMoving: false, moveFrom: { x: 1, y: 9 }, moveTo: { x: 1, y: 9 }, moveProgress: 0, facing: { x: 1, y: 0 }, state: "idle" };
+  var enemies = [];
+  var rocks = [];
+  var plushPos = { x: 10, y: 1 };
+  var gameState = "playing";
+  var invulnerableTimer = 0;
+  var victoryTimer = 0;
+  var animationTime = 0;
+
+  function tileToPixel(x, y) { return { px: x * TILE_SIZE, py: y * TILE_SIZE }; }
+  function isWall(x, y) {
+    if (x < 0 || x >= GRID_COLS || y < 0 || y >= GRID_ROWS) return true;
+    return baseGrid[y][x] === 1;
+  }
+  function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }
+  function updateHud() {
+    levelDisplay.textContent = (currentLevelIndex + 1) + " / " + TOTAL_LEVELS;
+    livesContainer.innerHTML = "";
+    for (var i = 0; i < TOTAL_LIVES; i++) {
+      var span = document.createElement("span");
+      span.className = "life-icon" + (i < livesRemaining ? "" : " lost");
+      livesContainer.appendChild(span);
+    }
+  }
+  function setStatus(text) { statusText.textContent = text; }
+
+  function loadLevel(index) {
+    var cfg = levelConfigs[index];
+    player.x = cfg.start.x;
+    player.y = cfg.start.y;
+    var pix = tileToPixel(player.x, player.y);
+    player.px = pix.px;
+    player.py = pix.py;
+    player.moveFrom = { x: player.x, y: player.y };
+    player.moveTo = { x: player.x, y: player.y };
+    player.moveProgress = 0;
+    player.isMoving = false;
+    player.state = "idle";
+    plushPos = { x: cfg.plush.x, y: cfg.plush.y };
+    rocks = cfg.rocks.map(function (r) { return { x: r.x, y: r.y }; });
+    enemies = cfg.enemies.map(function (e, i) { return { x: e.x, y: e.y, axis: e.axis, range: e.range, offset: 0, dir: 1, phase: i * 0.6 }; });
+    gameState = "playing";
+    invulnerableTimer = 0;
+    victoryTimer = 0;
+    visitorRing.classList.remove("visible");
+    updateHud();
+    setStatus("Reach the plush toy!");
+  }
+
+  function damagePlayer() {
+    if (invulnerableTimer > 0 || gameState !== "playing") return;
+    livesRemaining = Math.max(0, livesRemaining - 1);
+    invulnerableTimer = 1.1;
+    player.state = "hit";
+    var cfg = levelConfigs[currentLevelIndex];
+    player.x = cfg.start.x;
+    player.y = cfg.start.y;
+    var pix = tileToPixel(player.x, player.y);
+    player.px = pix.px;
+    player.py = pix.py;
+    player.moveFrom = { x: player.x, y: player.y };
+    player.moveTo = { x: player.x, y: player.y };
+    player.isMoving = false;
+    updateHud();
+    setStatus("Ouch! Punch got hurt.");
+    if (livesRemaining <= 0) {
+      gameState = "gameOver";
+      setTimeout(function () {
+        showOverlay("Game Over", "Punch ran out of lives. Do you want to help him try again?");
+      }, 400);
+    }
+  }
+
+  function reachPlush() {
+    if (gameState !== "playing") return;
+    gameState = "victoryPause";
+    victoryTimer = 2.0;
+    player.state = "victory";
+    visitorRing.classList.add("visible");
+    setStatus("Punch found his orangutan plush!");
+  }
+
+  function advanceLevel() {
+    if (currentLevelIndex + 1 >= TOTAL_LEVELS) {
+      gameState = "finishedAll";
+      showOverlay("Punch Wins!", "Punch found his plush toy in all 10 zoo enclosures. Amazing job!");
+      return;
+    }
+    currentLevelIndex += 1;
+    loadLevel(currentLevelIndex);
+  }
+
+  function resetGame() {
+    currentLevelIndex = 0;
+    livesRemaining = TOTAL_LIVES;
+    overlay.classList.add("hidden");
+    loadLevel(currentLevelIndex);
+  }
+
+  function showOverlay(title, message) {
+    overlayTitle.textContent = title;
+    overlayMessage.textContent = message;
+    overlay.classList.remove("hidden");
+  }
+
+  overlayButton.addEventListener("click", resetGame);
+
+  function handleMoveInput(dx, dy) {
+    if (gameState !== "playing" || player.isMoving) return;
+    var targetX = player.x + dx, targetY = player.y + dy;
+    if (isWall(targetX, targetY)) return;
+    player.moveFrom = { x: player.x, y: player.y };
+    player.moveTo = { x: targetX, y: targetY };
+    player.isMoving = true;
+    player.moveProgress = 0;
+    player.facing = { x: dx, y: dy };
+    player.state = "walk";
+  }
+
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") { e.preventDefault(); handleMoveInput(0, -1); }
+    else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") { e.preventDefault(); handleMoveInput(0, 1); }
+    else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { e.preventDefault(); handleMoveInput(-1, 0); }
+    else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { e.preventDefault(); handleMoveInput(1, 0); }
+  });
+
+  function update(dt) {
+    if (gameState === "victoryPause") {
+      victoryTimer -= dt;
+      if (victoryTimer <= 0) advanceLevel();
+    }
+    if (gameState !== "playing" && gameState !== "victoryPause") return;
+    animationTime += dt;
+    if (invulnerableTimer > 0) {
+      invulnerableTimer -= dt;
+      if (invulnerableTimer <= 0 && player.state === "hit") player.state = "idle";
+    }
+    if (player.isMoving) {
+      player.moveProgress += dt * 4;
+      if (player.moveProgress >= 1) {
+        player.moveProgress = 1;
+        player.isMoving = false;
+        player.x = player.moveTo.x;
+        player.y = player.moveTo.y;
+        player.moveFrom = { x: player.moveTo.x, y: player.moveTo.y };
+        if (player.state === "walk") player.state = "idle";
+      }
+      var t = player.moveProgress;
+      var fromPix = tileToPixel(player.moveFrom.x, player.moveFrom.y);
+      var toPix = tileToPixel(player.moveTo.x, player.moveTo.y);
+      player.px = fromPix.px + (toPix.px - fromPix.px) * t;
+      player.py = fromPix.py + (toPix.py - fromPix.py) * t;
+    } else {
+      var p = tileToPixel(player.x, player.y);
+      player.px = p.px;
+      player.py = p.py;
+    }
+    var enemySpeedBase = 2.2 + currentLevelIndex * 0.15;
+    enemies.forEach(function (e) {
+      e.offset += e.dir * enemySpeedBase * dt;
+      if (e.offset > e.range) { e.offset = e.range; e.dir *= -1; }
+      else if (e.offset < 0) { e.offset = 0; e.dir *= -1; }
+    });
+    if (gameState === "playing") {
+      var phs = TILE_SIZE * 0.7, phx = player.px + (TILE_SIZE - phs) / 2, phy = player.py + (TILE_SIZE - phs) / 2;
+      rocks.forEach(function (r) {
+        var rx = tileToPixel(r.x, r.y);
+        if (rectsOverlap(phx, phy, phs, phs, rx.px + TILE_SIZE * 0.1, rx.py + TILE_SIZE * 0.1, TILE_SIZE * 0.8, TILE_SIZE * 0.8)) damagePlayer();
+      });
+      enemies.forEach(function (e) {
+        var ex = e.x, ey = e.y;
+        if (e.axis === "h") ex = e.x + e.offset * e.dir; else ey = e.y + e.offset * e.dir;
+        var en = tileToPixel(ex, ey);
+        var es = TILE_SIZE * 0.8;
+        if (rectsOverlap(phx, phy, phs, phs, en.px + (TILE_SIZE - es) / 2, en.py + (TILE_SIZE - es) / 2, es, es)) damagePlayer();
+      });
+      var gpx = tileToPixel(plushPos.x, plushPos.y);
+      if (rectsOverlap(phx, phy, phs, phs, gpx.px + TILE_SIZE * 0.15, gpx.py + TILE_SIZE * 0.15, TILE_SIZE * 0.7, TILE_SIZE * 0.7)) reachPlush();
+    }
+  }
+
+  function drawGridAndWalls() {
+    ctx.save();
+    for (var y = 0; y < GRID_ROWS; y++) {
+      for (var x = 0; x < GRID_COLS; x++) {
+        var px = x * TILE_SIZE, py = y * TILE_SIZE;
+        if (baseGrid[y][x] === 1) {
+          ctx.fillStyle = "#2b1b0b";
+          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = "#c18b4a";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(px + 4, py + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+          ctx.strokeStyle = "rgba(235, 222, 193, 0.7)";
+          ctx.lineWidth = 2;
+          for (var i = 1; i <= 3; i++) {
+            var bx = px + (i * TILE_SIZE) / 4;
+            ctx.beginPath();
+            ctx.moveTo(bx, py + 6);
+            ctx.lineTo(bx, py + TILE_SIZE - 6);
+            ctx.stroke();
+          }
+        } else {
+          ctx.fillStyle = "hsl(" + (110 + Math.sin((x + y) * 0.7) * 8) + ", 40%, 24%)";
+          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        }
+      }
+    }
+    ctx.strokeStyle = "rgba(0,0,0,0.35)";
+    ctx.lineWidth = 1;
+    for (var xx = 0; xx <= GRID_COLS; xx++) { ctx.beginPath(); ctx.moveTo(xx * TILE_SIZE, 0); ctx.lineTo(xx * TILE_SIZE, GRID_ROWS * TILE_SIZE); ctx.stroke(); }
+    for (var yy = 0; yy <= GRID_ROWS; yy++) { ctx.beginPath(); ctx.moveTo(0, yy * TILE_SIZE); ctx.lineTo(GRID_COLS * TILE_SIZE, yy * TILE_SIZE); ctx.stroke(); }
+    ctx.restore();
+  }
+
+  function drawVisitors(cheerStrength) {
+    var radius = 6;
+    var inset = 6;
+    var colors = ["#ffd166", "#ff6b6b", "#9b5de5", "#4ecdc4", "#f4a261"];
+    var t = animationTime * 4;
+    ctx.save();
+
+    // Top and bottom rows
+    for (var x = 0; x < GRID_COLS; x++) {
+      var phase = x * 0.5;
+      var bounce = Math.sin(t + phase) * 3 * cheerStrength;
+
+      // Top
+      ctx.fillStyle = colors[x % colors.length];
+      ctx.beginPath();
+      ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, inset + bounce, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bottom
+      ctx.fillStyle = colors[(x + 2) % colors.length];
+      ctx.beginPath();
+      ctx.arc(
+        x * TILE_SIZE + TILE_SIZE / 2,
+        GRID_ROWS * TILE_SIZE - inset - bounce,
+        radius,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    // Left and right columns
+    for (var y = 1; y < GRID_ROWS - 1; y++) {
+      var phaseY = y * 0.6;
+      var bounceY = Math.sin(t + phaseY) * 3 * cheerStrength;
+
+      // Left
+      ctx.fillStyle = colors[(y + 1) % colors.length];
+      ctx.beginPath();
+      ctx.arc(
+        inset + bounceY,
+        y * TILE_SIZE + TILE_SIZE / 2,
+        radius,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      // Right
+      ctx.fillStyle = colors[(y + 3) % colors.length];
+      ctx.beginPath();
+      ctx.arc(
+        GRID_COLS * TILE_SIZE - inset - bounceY,
+        y * TILE_SIZE + TILE_SIZE / 2,
+        radius,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawImageWithTilt(img, x, y, size, tiltDeg) {
+    var cx = x + size / 2, cy = y + size / 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((tiltDeg * Math.PI) / 180);
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawGridAndWalls();
+    drawVisitors(gameState === "victoryPause" || gameState === "finishedAll" ? 1 : 0.4);
+    var tiltAmplitude = 40;
+    rocks.forEach(function (r) {
+      var px = r.x * TILE_SIZE, py = r.y * TILE_SIZE, size = TILE_SIZE * 0.95;
+      if (assets.rock && assets.rock.complete && assets.rock.naturalWidth > 0) {
+        ctx.drawImage(
+          assets.rock,
+          px + (TILE_SIZE - size) / 2,
+          py + (TILE_SIZE - size) / 2,
+          size,
+          size
+        );
+      } else {
+        ctx.fillStyle = "#8e7a5a";
+        ctx.beginPath();
+        ctx.ellipse(
+          px + TILE_SIZE / 2,
+          py + TILE_SIZE / 2 + 4,
+          TILE_SIZE / 2.4,
+          TILE_SIZE / 3,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+    });
+    if (gameState !== "finishedAll") {
+      var gpx = plushPos.x * TILE_SIZE, gpy = plushPos.y * TILE_SIZE;
+      var baseSize = TILE_SIZE * 0.85;
+      var alpha = 1;
+      var size = baseSize;
+      if (gameState === "victoryPause") {
+        var tFade = Math.max(victoryTimer, 0) / 2;
+        alpha = tFade;
+        size = baseSize * (0.4 + 0.6 * tFade);
+      }
+      var drawX = gpx + (TILE_SIZE - size) / 2;
+      var drawY = gpy + (TILE_SIZE - size) / 2;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (
+        assets.plush &&
+        assets.plush.complete &&
+        assets.plush.naturalWidth > 0
+      ) {
+        ctx.drawImage(assets.plush, drawX, drawY, size, size);
+      } else {
+        ctx.fillStyle = "#c96a3d";
+        ctx.fillRect(drawX, drawY, size, size);
+      }
+      ctx.restore();
+    }
+    enemies.forEach(function (e) {
+      var ex = e.x, ey = e.y;
+      if (e.axis === "h") ex = e.x + e.offset * e.dir; else ey = e.y + e.offset * e.dir;
+      var px = ex * TILE_SIZE, py = ey * TILE_SIZE, size = TILE_SIZE * 0.9;
+      var angle = Math.sin(animationTime * 4 + e.phase) * tiltAmplitude * (e.dir >= 0 ? 1 : -1);
+      if (assets.enemy && assets.enemy.complete && assets.enemy.naturalWidth > 0) {
+        drawImageWithTilt(assets.enemy, px + (TILE_SIZE - size) / 2, py, size, angle);
+      } else {
+        ctx.save();
+        ctx.translate(px + TILE_SIZE / 2, py + TILE_SIZE / 2);
+        ctx.rotate((angle * Math.PI) / 180);
+        ctx.fillStyle = "#5a4b42";
+        ctx.beginPath();
+        ctx.moveTo(0, -TILE_SIZE * 0.3);
+        ctx.lineTo(TILE_SIZE * 0.3, TILE_SIZE * 0.3);
+        ctx.lineTo(-TILE_SIZE * 0.3, TILE_SIZE * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    });
+    var img = assets.punchIdle;
+    if (player.state === "walk") img = assets.punchWalk;
+    else if (player.state === "hit") img = assets.punchHit;
+    else if (player.state === "victory") img = assets.punchVictory;
+    var pSize = TILE_SIZE * 0.9, pTilt = 0;
+    if (player.state === "walk") pTilt = Math.sin(animationTime * 5) * tiltAmplitude;
+    else if (player.state === "victory") pTilt = Math.sin(animationTime * 3) * (tiltAmplitude * 0.4);
+    if (img && img.complete && img.naturalWidth > 0) {
+      drawImageWithTilt(
+        img,
+        player.px + (TILE_SIZE - pSize) / 2,
+        player.py + (TILE_SIZE - pSize) / 2,
+        pSize,
+        pTilt
+      );
+    } else {
+      ctx.save();
+      ctx.translate(player.px + TILE_SIZE / 2, player.py + TILE_SIZE / 2);
+      ctx.rotate((pTilt * Math.PI) / 180);
+      ctx.fillStyle = "#ffcc66";
+      ctx.beginPath();
+      ctx.arc(0, 0, TILE_SIZE * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  var lastTimestamp = 0;
+  function loop(timestamp) {
+    var dt = (timestamp - lastTimestamp) / 1000 || 0;
+    lastTimestamp = timestamp;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();
+    </script>
+  </body>
+</html>
